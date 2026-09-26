@@ -1,5 +1,6 @@
 import type { SheetData } from "../types";
 import { computeRatios, type Ratios } from "../lib/ratios";
+import { Card, CardHeader } from "./ui";
 
 interface Props {
   actif: SheetData;
@@ -9,25 +10,21 @@ interface Props {
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 
-const fmtPct  = (n: number) => isFinite(n) ? `${n.toFixed(2)} %` : "N/A";
+const fmtPct  = (n: number) => isFinite(n) ? `${n.toFixed(2).replace(".", ",")} %` : "N/A";
 const fmtDA   = (n: number) => isFinite(n)
   ? new Intl.NumberFormat("fr-DZ", { maximumFractionDigits: 0 }).format(Math.round(n)) + " DA"
   : "N/A";
-const fmtNum  = (n: number, dec = 3) => isFinite(n) ? n.toFixed(dec) : "N/A";
+const fmtNum  = (n: number, dec = 3) => isFinite(n) ? n.toFixed(dec).replace(".", ",") : "N/A";
 const fmtDays = (n: number) => isFinite(n) ? `${Math.round(n)} j` : "N/A";
 
 type Status = "good" | "warning" | "bad" | "neutral";
 
-function Badge({ status }: { status: Status }) {
-  const cfg: Record<Status, { cls: string; label: string }> = {
-    good:    { cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400", label: "✓ Bon" },
-    warning: { cls: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",   label: "⚠ Moyen" },
-    bad:     { cls: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400",               label: "✗ Faible" },
-    neutral: { cls: "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400",          label: "—" },
-  };
-  const { cls, label } = cfg[status];
-  return <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${cls}`}>{label}</span>;
-}
+const STATUS: Record<Status, { dot: string; label: string }> = {
+  good:    { dot: "bg-pos",     label: "Satisfaisant" },
+  warning: { dot: "bg-warn",    label: "À surveiller" },
+  bad:     { dot: "bg-neg",     label: "Insuffisant" },
+  neutral: { dot: "bg-zinc-300", label: "Sans norme" },
+};
 
 // ── Row type ──────────────────────────────────────────────────────────────────
 
@@ -44,7 +41,6 @@ interface RatioRow {
 
 interface Section {
   title: string;
-  color: string;
   rows: RatioRow[];
 }
 
@@ -53,7 +49,6 @@ function buildSections(r: Ratios): Section[] {
     // ── 1. RATIOS DE STRUCTURE ──────────────────────────────────────────────
     {
       title: "Ratios de structure",
-      color: "bg-blue-600",
       rows: [
         {
           name: "Financement des immobilisations",
@@ -84,8 +79,7 @@ function buildSections(r: Ratios): Section[] {
 
     // ── 2. RENDEMENT / RENTABILITÉ / MARGE ──────────────────────────────────
     {
-      title: "Ratios de rendement, de rentabilité et de marge",
-      color: "bg-violet-600",
+      title: "Rendement, rentabilité et marge",
       rows: [
         {
           name: "Marge brute d'exploitation (EBE / CA)",
@@ -171,7 +165,6 @@ function buildSections(r: Ratios): Section[] {
     // ── 3. ÉQUILIBRE FINANCIER ──────────────────────────────────────────────
     {
       title: "Équilibre financier — FRNG / BFR / Trésorerie nette",
-      color: "bg-teal-600",
       rows: [
         {
           name: "Fonds de Roulement Net Global (FRNG)",
@@ -203,8 +196,7 @@ function buildSections(r: Ratios): Section[] {
 
     // ── 4. SOLVABILITÉ / LIQUIDITÉ / ENDETTEMENT ───────────────────────────
     {
-      title: "Ratios de solvabilité, de liquidité et d'endettement",
-      color: "bg-orange-600",
+      title: "Solvabilité, liquidité et endettement",
       rows: [
         {
           name: "Autonomie financière",
@@ -281,7 +273,6 @@ function buildSections(r: Ratios): Section[] {
     // ── 5. RATIOS DE ROTATION ───────────────────────────────────────────────
     {
       title: "Ratios de rotation",
-      color: "bg-rose-600",
       rows: [
         {
           name: "Délai moyen des encaissements clients",
@@ -315,47 +306,52 @@ function buildSections(r: Ratios): Section[] {
   ];
 }
 
-// ── Section table ─────────────────────────────────────────────────────────────
+// ── Section table (one column per exercice) ───────────────────────────────────
 
-function SectionTable({ section }: { section: Section }) {
+function SectionTable({ title, years, perYear }: { title: string; years: number[]; perYear: RatioRow[][] }) {
+  const rows = perYear[0] ?? [];
   return (
-    <div className="rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
-      <div className={`${section.color} px-5 py-2.5`}>
-        <h4 className="text-white font-bold text-sm tracking-wide">{section.title}</h4>
-      </div>
+    <Card className="overflow-hidden">
+      <CardHeader title={title} />
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-[13px] border-collapse">
           <thead>
-            <tr className="text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/50">
-              <th className="text-left px-4 py-2 font-medium w-72">Ratio</th>
-              <th className="text-left px-4 py-2 font-medium">Formule</th>
-              <th className="text-right px-4 py-2 font-medium w-36">Valeur</th>
-              <th className="text-center px-4 py-2 font-medium w-28">Norme</th>
-              <th className="text-center px-4 py-2 font-medium w-24">Appréciation</th>
+            <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] uppercase tracking-[0.04em] text-zinc-500">
+              <th className="text-left px-4 h-9 font-medium min-w-[18rem]">Ratio</th>
+              <th className="text-left px-4 h-9 font-medium">Formule</th>
+              <th className="text-left px-4 h-9 font-medium w-24">Norme</th>
+              {years.map((y) => (
+                <th key={y} className="num text-right px-4 h-9 font-medium w-36">{y}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {section.rows.map((row) => (
-              <tr
-                key={row.name}
-                className="border-b border-slate-50 dark:border-slate-700/50 hover:bg-slate-50 dark:hover:bg-slate-700/30 transition-colors"
-              >
+            {rows.map((row, ri) => (
+              <tr key={row.name} className="border-b border-zinc-100 last:border-b-0 hover:bg-zinc-50/70 align-top">
                 <td className="px-4 py-2.5">
-                  <div className="font-medium text-slate-700 dark:text-slate-200">{row.name}</div>
-                  {row.note && (
-                    <div className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 italic">{row.note}</div>
-                  )}
+                  <div className="text-zinc-900">{row.name}</div>
+                  {row.note && <div className="text-[12px] text-zinc-500 mt-0.5">{row.note}</div>}
                 </td>
-                <td className="px-4 py-2.5 text-slate-500 dark:text-slate-400 font-mono text-xs">{row.formula}</td>
-                <td className="px-4 py-2.5 text-right font-semibold text-slate-800 dark:text-white tabular-nums">{row.value}</td>
-                <td className="px-4 py-2.5 text-center text-slate-500 dark:text-slate-400 text-xs">{row.norme}</td>
-                <td className="px-4 py-2.5 text-center"><Badge status={row.status} /></td>
+                <td className="px-4 py-2.5 text-[12px] text-zinc-500 font-mono whitespace-nowrap">{row.formula}</td>
+                <td className="num px-4 py-2.5 text-[12px] text-zinc-600 whitespace-nowrap">{row.norme}</td>
+                {perYear.map((yr, yi) => {
+                  const cell = yr[ri];
+                  const st = STATUS[cell.status];
+                  return (
+                    <td key={years[yi]} className="px-4 py-2.5 text-right whitespace-nowrap" title={st.label}>
+                      <span className="num inline-flex items-center gap-2 font-medium text-zinc-900">
+                        {cell.value}
+                        <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
+                      </span>
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -363,24 +359,27 @@ function SectionTable({ section }: { section: Section }) {
 
 export default function RatiosFinanciers({ actif, passif, tr }: Props) {
   const years = actif.years;
+  const byYear = years.map((year) => buildSections(computeRatios(actif, passif, tr, year)));
+  const sections = byYear[0] ?? [];
 
   return (
-    <div className="space-y-8">
-      {years.map((year) => {
-        const r = computeRatios(actif, passif, tr, year);
-        const sections = buildSections(r);
-        return (
-          <div key={year} className="space-y-4">
-            <h3 className="text-base font-bold text-slate-700 dark:text-white border-b border-slate-200 dark:border-slate-700 pb-2 px-1">
-              Exercice {year}
-            </h3>
-            {sections.map((section) => (
-              <SectionTable key={section.title} section={section} />
-            ))}
-          </div>
-        );
-      })}
+    <div className="space-y-5">
+      <div className="flex items-center gap-5 flex-wrap text-[12px] text-zinc-600">
+        {(["good", "warning", "bad", "neutral"] as Status[]).map((s) => (
+          <span key={s} className="inline-flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${STATUS[s].dot}`} />
+            {STATUS[s].label}
+          </span>
+        ))}
+      </div>
+      {sections.map((section, si) => (
+        <SectionTable
+          key={section.title}
+          title={section.title}
+          years={years}
+          perYear={byYear.map((secs) => secs[si].rows)}
+        />
+      ))}
     </div>
   );
 }
-

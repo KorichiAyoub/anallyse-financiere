@@ -1,9 +1,11 @@
+import { useState, type ReactElement, type ReactNode } from "react";
 import {
-  BarChart, Bar, LineChart, Line,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, LineChart, Line, ReferenceLine,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import type { SheetData } from "../types";
 import { val } from "../lib/ratios";
+import { Card, Segmented, Notice } from "./ui";
 
 interface Props {
   actif: SheetData;
@@ -12,34 +14,129 @@ interface Props {
 }
 
 const M = 1_000_000;
-const fmtM = (n: number) =>
-  (n / M).toFixed(2) + " M DA";
+const nfM = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nfPct = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+const C = {
+  ink: "#23527c",
+  steel: "#8fb0cc",
+  ochre: "#c18a2b",
+  sage: "#5b8a72",
+  slate: "#52525b",
+  grid: "#ececec",
+  axis: "#71717a",
+};
+
+const axisProps = {
+  tick: { fontSize: 11, fill: C.axis },
+  axisLine: false,
+  tickLine: false,
+} as const;
+
+function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-md border border-zinc-200 bg-white px-3 py-2 text-[12px] shadow-[0_4px_16px_-4px_rgba(0,0,0,0.12)]">
+      <p className="font-semibold text-zinc-900 mb-1">{label}</p>
+      {payload.map((p) => (
+        <div key={p.name} className="flex items-center justify-between gap-6">
+          <span className="flex items-center gap-1.5 text-zinc-600">
+            <span className="h-2 w-2 rounded-[2px]" style={{ background: p.color }} />
+            {p.name}
+          </span>
+          <span className="num font-medium text-zinc-900">{nfM.format(p.value)} M DA</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChartCard({ title, legend, children, height = 240 }: { title: string; legend: Array<[string, string]>; children: ReactNode; height?: number }) {
+  return (
+    <Card className="p-5">
+      <div className="flex items-start justify-between gap-4 mb-4">
+        <div>
+          <h3 className="text-[13px] font-semibold text-zinc-900">{title}</h3>
+          <p className="text-[11px] text-zinc-500">En millions de DA</p>
+        </div>
+        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+          {legend.map(([label, color]) => (
+            <span key={label} className="flex items-center gap-1.5 text-[11px] text-zinc-600">
+              <span className="h-2 w-2 rounded-[2px]" style={{ background: color }} />
+              {label}
+            </span>
+          ))}
+        </div>
+      </div>
+      <ResponsiveContainer width="100%" height={height}>
+        {children as ReactElement}
+      </ResponsiveContainer>
+    </Card>
+  );
+}
+
+function Kpi({ label, value, prev, prevYear, invert = false }: { label: string; value: number; prev: number | null; prevYear?: number; invert?: boolean }) {
+  let delta: ReactNode = <span className="text-zinc-400">—</span>;
+  if (prev !== null && prev !== 0 && prevYear) {
+    const d = ((value - prev) / Math.abs(prev)) * 100;
+    const up = d >= 0;
+    const good = invert ? !up : up;
+    delta = (
+      <span className={good ? "text-pos" : "text-neg"}>
+        {up ? "+" : "−"}{nfPct.format(Math.abs(d))} % <span className="text-zinc-400">vs {prevYear}</span>
+      </span>
+    );
+  }
+  return (
+    <div className="px-5 py-4 min-w-0">
+      <p className="text-[12px] text-zinc-500 truncate">{label}</p>
+      <p className={`num mt-1 text-[20px] font-semibold tracking-tight ${value < 0 ? "text-neg" : "text-zinc-900"}`}>
+        {nfM.format(value / M)}
+        <span className="ml-1 text-[12px] font-normal text-zinc-500">M DA</span>
+      </p>
+      <p className="num mt-0.5 text-[11px]">{delta}</p>
+    </div>
+  );
+}
 
 export default function Dashboard({ actif, passif, tr }: Props) {
   const years = actif.years;
 
-  // Build chart data per year
-  const revenueData = years.map((y) => ({
+  const hasData = (y: number) =>
+    val(tr, "ventes", y) !== 0 || val(actif, "total_actif", y) !== 0 || val(passif, "total_passif", y) !== 0;
+  const yearsWithData = years.filter(hasData);
+  const defaultYear = yearsWithData[yearsWithData.length - 1] ?? years[years.length - 1];
+  const [year, setYear] = useState<number>(defaultYear);
+  const selected = years.includes(year) ? year : defaultYear;
+  const idx = years.indexOf(selected);
+  const prevYear = idx > 0 ? years[idx - 1] : undefined;
+
+  if (!years.length) {
+    return <Notice title="Aucun exercice">Ajoutez un exercice ou importez un fichier Excel depuis l'onglet Actif.</Notice>;
+  }
+
+  const chartYears = yearsWithData.length ? yearsWithData : years;
+
+  const revenueData = chartYears.map((y) => ({
     year: String(y),
-    "Chiffre d'Affaires": val(tr, "ventes", y) / M,
-    "Production": val(tr, "production", y) / M,
-    "Valeur Ajoutée": val(tr, "valeur_ajoutee", y) / M,
+    "Chiffre d'affaires": val(tr, "ventes", y) / M,
+    "Valeur ajoutée": val(tr, "valeur_ajoutee", y) / M,
   }));
 
-  const resultatData = years.map((y) => ({
+  const resultatData = chartYears.map((y) => ({
     year: String(y),
     "EBE": val(tr, "ebe", y) / M,
-    "Rés. Opérationnel": val(tr, "res_op", y) / M,
-    "Rés. Net": val(tr, "res_net", y) / M,
+    "Résultat opérationnel": val(tr, "res_op", y) / M,
+    "Résultat net": val(tr, "res_net", y) / M,
   }));
 
-  const bilanData = years.map((y) => ({
+  const bilanData = chartYears.map((y) => ({
     year: String(y),
-    "Actif Non Courant": val(actif, "total_anc", y) / M,
-    "Actif Courant": val(actif, "total_ac", y) / M,
+    "Actif non courant": val(actif, "total_anc", y) / M,
+    "Actif courant": val(actif, "total_ac", y) / M,
   }));
 
-  const frBfrData = years.map((y) => {
+  const frBfrData = chartYears.map((y) => {
     const anc = val(actif, "total_anc", y);
     const ac = val(actif, "total_ac", y);
     const stocks = val(actif, "stocks", y);
@@ -52,105 +149,96 @@ export default function Dashboard({ actif, passif, tr }: Props) {
     const creances = ac - stocks - tres;
     const fr = (cp + pnc - anc) / M;
     const bfr = (stocks + creances - four - impP - autDette) / M;
-    return { year: String(y), "FR": fr, "BFR": bfr, "TN": fr - bfr };
+    return { year: String(y), "FRNG": fr, "BFR": bfr, "Trésorerie nette": fr - bfr };
   });
 
-  // KPI cards from last year
-  const lastYear = years[years.length - 1] ?? years[0];
-  const kpis = lastYear ? [
-    { label: "Chiffre d'Affaires", value: fmtM(val(tr, "ventes", lastYear)), color: "bg-blue-500" },
-    { label: "Valeur Ajoutée", value: fmtM(val(tr, "valeur_ajoutee", lastYear)), color: "bg-emerald-500" },
-    { label: "EBE", value: fmtM(val(tr, "ebe", lastYear)), color: "bg-purple-500" },
-    { label: "Résultat Net", value: fmtM(val(tr, "res_net", lastYear)), color: "bg-orange-500" },
-    { label: "Total Actif", value: fmtM(val(actif, "total_actif", lastYear)), color: "bg-slate-500" },
-    { label: "Capitaux Propres", value: fmtM(val(passif, "total_cp", lastYear)), color: "bg-teal-500" },
-  ] : [];
+  const k = (sheet: SheetData, key: string) => ({
+    value: val(sheet, key, selected),
+    prev: prevYear ? val(sheet, key, prevYear) : null,
+    prevYear,
+  });
+
+  const kpis: Array<{ label: string; invert?: boolean } & ReturnType<typeof k>> = [
+    { label: "Chiffre d'affaires", ...k(tr, "ventes") },
+    { label: "Valeur ajoutée", ...k(tr, "valeur_ajoutee") },
+    { label: "EBE", ...k(tr, "ebe") },
+    { label: "Résultat net", ...k(tr, "res_net") },
+    { label: "Total bilan", ...k(actif, "total_actif") },
+    { label: "Capitaux propres", ...k(passif, "total_cp") },
+  ];
+
+  const missingTr = val(tr, "ventes", selected) === 0 && val(tr, "production", selected) === 0;
 
   return (
-    <div className="space-y-6">
-      {/* KPI cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        {kpis.map((k) => (
-          <div key={k.label} className="bg-white dark:bg-slate-800 rounded-xl p-4 shadow-sm border border-slate-100 dark:border-slate-700">
-            <div className={`w-2 h-2 rounded-full ${k.color} mb-2`} />
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-tight">{k.label}</p>
-            <p className="text-sm font-bold text-slate-800 dark:text-white mt-1">{k.value}</p>
-          </div>
-        ))}
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <Segmented
+          label="Exercice"
+          options={years.map((y) => ({ value: y, label: String(y) }))}
+          value={selected}
+          onChange={setYear}
+        />
       </div>
 
-      {/* Revenue & Production chart */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl p-5 shadow-sm border border-slate-100 dark:border-slate-700">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-white mb-4">
-          Évolution du Chiffre d'Affaires & Valeur Ajoutée (M DA)
-        </h3>
-        <ResponsiveContainer width="100%" height={240}>
-          <BarChart data={revenueData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="year" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${v}M`} />
-            <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)} M DA`]} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="Chiffre d'Affaires" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="Valeur Ajoutée" fill="#10b981" radius={[4, 4, 0, 0]} />
+      {missingTr && (
+        <Notice tone="warn" title={`Compte de résultat ${selected} vide`}>
+          Les indicateurs d'activité sont à zéro pour cet exercice. Importez ou saisissez le compte de résultat.
+        </Notice>
+      )}
+
+      <Card className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-x divide-zinc-100 [&>*:nth-child(n+4)]:border-t [&>*:nth-child(n+4)]:border-zinc-100 xl:[&>*:nth-child(n+4)]:border-t-0">
+        {kpis.map((kp) => <Kpi key={kp.label} {...kp} />)}
+      </Card>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <ChartCard title="Activité" legend={[["Chiffre d'affaires", C.ink], ["Valeur ajoutée", C.steel]]}>
+          <BarChart data={revenueData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={4} barCategoryGap="28%">
+            <CartesianGrid vertical={false} stroke={C.grid} />
+            <XAxis dataKey="year" {...axisProps} />
+            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <ReferenceLine y={0} stroke="#d4d4d8" />
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
+            <Bar dataKey="Chiffre d'affaires" fill={C.ink} isAnimationActive={false} maxBarSize={36} />
+            <Bar dataKey="Valeur ajoutée" fill={C.steel} isAnimationActive={false} maxBarSize={36} />
           </BarChart>
-        </ResponsiveContainer>
-      </div>
+        </ChartCard>
 
-      {/* Résultats chart */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl p-5 shadow-sm border border-slate-100 dark:border-slate-700">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-white mb-4">
-          Résultats de l'Exercice (M DA)
-        </h3>
-        <ResponsiveContainer width="100%" height={240}>
-          <LineChart data={resultatData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="year" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${v}M`} />
-            <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)} M DA`]} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Line type="monotone" dataKey="EBE" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 4 }} />
-            <Line type="monotone" dataKey="Rés. Opérationnel" stroke="#f59e0b" strokeWidth={2} dot={{ r: 4 }} />
-            <Line type="monotone" dataKey="Rés. Net" stroke="#ef4444" strokeWidth={2} dot={{ r: 4 }} />
+        <ChartCard title="Soldes intermédiaires de gestion" legend={[["EBE", C.ink], ["Résultat opérationnel", C.steel], ["Résultat net", C.ochre]]}>
+          <LineChart data={resultatData} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke={C.grid} />
+            <XAxis dataKey="year" {...axisProps} padding={{ left: 16, right: 16 }} />
+            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <ReferenceLine y={0} stroke="#d4d4d8" />
+            <Tooltip content={<ChartTooltip />} />
+            <Line type="linear" dataKey="EBE" stroke={C.ink} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.ink }} isAnimationActive={false} />
+            <Line type="linear" dataKey="Résultat opérationnel" stroke={C.steel} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.steel }} isAnimationActive={false} />
+            <Line type="linear" dataKey="Résultat net" stroke={C.ochre} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.ochre }} isAnimationActive={false} />
           </LineChart>
-        </ResponsiveContainer>
-      </div>
+        </ChartCard>
 
-      {/* FR / BFR / TN chart */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl p-5 shadow-sm border border-slate-100 dark:border-slate-700">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-white mb-4">
-          Fonds de Roulement — BFR — Trésorerie Nette (M DA)
-        </h3>
-        <ResponsiveContainer width="100%" height={240}>
-          <BarChart data={frBfrData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="year" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${v}M`} />
-            <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)} M DA`]} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="FR" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="BFR" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="TN" fill="#10b981" radius={[4, 4, 0, 0]} />
+        <ChartCard title="Équilibre financier" legend={[["FRNG", C.ink], ["BFR", C.steel], ["Trésorerie nette", C.sage]]}>
+          <BarChart data={frBfrData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={4} barCategoryGap="24%">
+            <CartesianGrid vertical={false} stroke={C.grid} />
+            <XAxis dataKey="year" {...axisProps} />
+            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <ReferenceLine y={0} stroke="#a1a1aa" />
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
+            <Bar dataKey="FRNG" fill={C.ink} isAnimationActive={false} maxBarSize={30} />
+            <Bar dataKey="BFR" fill={C.steel} isAnimationActive={false} maxBarSize={30} />
+            <Bar dataKey="Trésorerie nette" fill={C.sage} isAnimationActive={false} maxBarSize={30} />
           </BarChart>
-        </ResponsiveContainer>
-      </div>
+        </ChartCard>
 
-      {/* Structure de Bilan */}
-      <div className="bg-white dark:bg-slate-800 rounded-xl p-5 shadow-sm border border-slate-100 dark:border-slate-700">
-        <h3 className="text-sm font-semibold text-slate-700 dark:text-white mb-4">
-          Structure de l'Actif (M DA)
-        </h3>
-        <ResponsiveContainer width="100%" height={200}>
-          <BarChart data={bilanData} margin={{ top: 5, right: 10, bottom: 5, left: 10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-            <XAxis dataKey="year" tick={{ fontSize: 12 }} />
-            <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => `${v}M`} />
-            <Tooltip formatter={(v: any) => [`${Number(v).toFixed(2)} M DA`]} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="Actif Non Courant" stackId="a" fill="#6366f1" />
-            <Bar dataKey="Actif Courant" stackId="a" fill="#a5b4fc" radius={[4, 4, 0, 0]} />
+        <ChartCard title="Structure de l'actif" legend={[["Actif non courant", C.ink], ["Actif courant", C.steel]]}>
+          <BarChart data={bilanData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap="36%">
+            <CartesianGrid vertical={false} stroke={C.grid} />
+            <XAxis dataKey="year" {...axisProps} />
+            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
+            <Bar dataKey="Actif non courant" stackId="a" fill={C.ink} isAnimationActive={false} maxBarSize={44} />
+            <Bar dataKey="Actif courant" stackId="a" fill={C.steel} isAnimationActive={false} maxBarSize={44} />
           </BarChart>
-        </ResponsiveContainer>
+        </ChartCard>
       </div>
     </div>
   );

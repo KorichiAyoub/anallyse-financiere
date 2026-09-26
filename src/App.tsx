@@ -10,50 +10,64 @@ import Dashboard from "./components/Dashboard";
 import RatiosFinanciers from "./components/RatiosFinanciers";
 import BilanFonctionnel from "./components/BilanFonctionnel";
 import { invokeTauri, isTauriRuntime } from "./lib/tauri";
+import { Button, Card, CardHeader, Icon, Loading, Modal, Notice, inputCls, fmtInt, type IconName } from "./components/ui";
 import "./App.css";
 
 type AppTab = SheetType | "DASHBOARD" | "RATIOS" | "BILAN_FONC";
 
-const TABS: Array<{ id: AppTab; label: string; icon: string; group?: string }> = [
-  { id: "DASHBOARD", label: "Tableau de bord", icon: "📊" },
-  { id: "RATIOS",    label: "Ratios financiers", icon: "📐" },
-  { id: "ACTIF",     label: "Actif",             icon: "🏦", group: "Bilan" },
-  { id: "PASSIF",    label: "Passif",             icon: "📋", group: "Bilan" },
-  { id: "TR",        label: "Compte de Résultat", icon: "📈", group: "Résultats" },
-  { id: "BILAN",     label: "Bilan Financier",    icon: "⚖️",  group: "Résultats" },
-  { id: "BILAN_FONC", label: "Bilan Fonctionnel", icon: "🔄", group: "Analyse" },
+const TABS: Array<{ id: AppTab; label: string; icon: IconName; group: string }> = [
+  { id: "DASHBOARD",  label: "Tableau de bord",    icon: "dashboard", group: "Vue d'ensemble" },
+  { id: "RATIOS",     label: "Ratios financiers",  icon: "ratios",    group: "Vue d'ensemble" },
+  { id: "ACTIF",      label: "Actif",              icon: "actif",     group: "Bilan" },
+  { id: "PASSIF",     label: "Passif",             icon: "passif",    group: "Bilan" },
+  { id: "TR",         label: "Compte de résultat", icon: "result",    group: "Résultats" },
+  { id: "BILAN",      label: "Bilan financier",    icon: "balance",   group: "Résultats" },
+  { id: "BILAN_FONC", label: "Bilan fonctionnel",  icon: "flow",      group: "Analyse" },
 ];
+const GROUPS = ["Vue d'ensemble", "Bilan", "Résultats", "Analyse"];
+
+const TAB_HINTS: Partial<Record<AppTab, string>> = {
+  ACTIF: "Montants nets. Cliquez sur une cellule pour la modifier.",
+  PASSIF: "Cliquez sur une cellule pour la modifier.",
+  TR: "Charges saisies en valeur positive. Cliquez sur une cellule pour la modifier.",
+  BILAN: "Vue consolidée de l'actif et du passif, en lecture seule.",
+};
 
 function AddYearModal({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
-  const [year, setYear] = useState("");
+  const [year, setYear] = useState(String(new Date().getFullYear() - 1));
   const [err, setErr] = useState("");
   const submit = async () => {
     const y = parseInt(year);
-    if (isNaN(y) || y < 2000 || y > 2100) { setErr("Année invalide"); return; }
-    await invokeTauri("add_year", { year: y });
-    onAdded();
-    onClose();
+    if (isNaN(y) || y < 2000 || y > 2100) { setErr("Saisissez une année entre 2000 et 2100."); return; }
+    try {
+      await invokeTauri("add_year", { year: y });
+      onAdded();
+      onClose();
+    } catch (e) {
+      setErr(String(e));
+    }
   };
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white dark:bg-slate-800 rounded-xl shadow-xl p-6 w-72">
-        <h3 className="font-bold text-lg mb-4 dark:text-white">Ajouter une année</h3>
-        <input
-          type="number"
-          className="border rounded-lg w-full px-3 py-2 mb-3 dark:bg-slate-700 dark:border-slate-600 dark:text-white"
-          placeholder="ex: 2025"
-          value={year}
-          onChange={e => setYear(e.target.value)}
-          onKeyDown={e => e.key === "Enter" && submit()}
-          autoFocus
-        />
-        {err && <p className="text-red-500 text-sm mb-2">{err}</p>}
-        <div className="flex gap-2 justify-end">
-          <button onClick={onClose} className="px-3 py-1.5 text-sm rounded-lg border hover:bg-gray-100 dark:border-slate-600 dark:hover:bg-slate-700 dark:text-white">Annuler</button>
-          <button onClick={submit} className="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-500">Ajouter</button>
-        </div>
+    <Modal title="Ajouter un exercice" onClose={onClose} width="max-w-xs">
+      <div className="p-5 space-y-3">
+        <label className="block text-[12px] font-medium text-zinc-600">
+          Année
+          <input
+            type="number"
+            className={`${inputCls} num mt-1`}
+            value={year}
+            onChange={e => setYear(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && submit()}
+            autoFocus
+          />
+        </label>
+        {err && <p className="text-[12px] text-neg">{err}</p>}
       </div>
-    </div>
+      <div className="flex justify-end gap-2 px-5 py-3 border-t border-zinc-100 bg-zinc-50/60 rounded-b-lg">
+        <Button variant="ghost" onClick={onClose}>Annuler</Button>
+        <Button variant="primary" onClick={submit}>Ajouter</Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -64,11 +78,11 @@ interface AmortRow {
   amort: number;
 }
 
-const AMORT_LABELS: Record<string, string> = {
-  imm_incorp: "Amort. Immo. Incorporelles (Cpte 28)",
-  imm_corp:   "Amort. Immo. Corporelles (Cpte 28)",
-  stocks:     "Prov. Dépréciation Stocks (Cpte 39)",
-  creances:   "Prov. Dépréciation Créances (Cpte 49)",
+const AMORT_LABELS: Record<string, { label: string; account: string }> = {
+  imm_incorp: { label: "Amortissements immobilisations incorporelles", account: "28" },
+  imm_corp:   { label: "Amortissements immobilisations corporelles", account: "28" },
+  stocks:     { label: "Pertes de valeur sur stocks", account: "39" },
+  creances:   { label: "Pertes de valeur sur créances", account: "49" },
 };
 const AMORT_KEYS = ["imm_incorp", "imm_corp", "stocks", "creances"] as const;
 
@@ -104,7 +118,7 @@ function AmortPanel({ years }: { years: number[] }) {
   const handleBlur = async (k: string, y: number) => {
     const raw = editing[cellKey(k, y)];
     if (raw === undefined) return;
-    const parsed = parseFloat(raw.replace(/\s/g, "").replace(",", "."));
+    const parsed = parseFloat(raw.replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
     const value = isNaN(parsed) || parsed < 0 ? 0 : parsed;
     setEditing(p => { const n = { ...p }; delete n[cellKey(k, y)]; return n; });
     setAmorts(p => ({ ...p, [y]: { ...(p[y] ?? {}), [k]: value } }));
@@ -113,73 +127,69 @@ function AmortPanel({ years }: { years: number[] }) {
     }
   };
 
-  const fmt = (v: number) =>
-    v === 0 ? "—" : new Intl.NumberFormat("fr-DZ", { maximumFractionDigits: 0 }).format(v);
+  const show = (v: number) => v === 0 ? "" : fmtInt(v);
 
   return (
-    <div className="mx-4 mb-4 bg-white dark:bg-slate-800 rounded-xl shadow-sm border border-amber-200 dark:border-amber-700 overflow-hidden">
-      <div className="bg-amber-600 px-4 py-2.5 flex items-center gap-2">
-        <span className="text-white text-sm">📐</span>
-        <h3 className="text-white font-bold text-sm tracking-wide">
-          Amortissements &amp; Provisions Cumulés — Colonne Amort/Dép du Bilan
-        </h3>
-      </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400 px-4 pt-2 pb-1 italic">
-        Saisir les montants cumulés de la colonne «&nbsp;Amort./Dép.&nbsp;» de votre bilan comptable.
-        Ces données alimentent automatiquement le journal de retraitement du bilan fonctionnel.
-      </p>
-      <div className="overflow-x-auto px-4 pb-4">
-        <table className="w-full text-sm border-collapse mt-2">
+    <Card>
+      <CardHeader
+        title="Amortissements et pertes de valeur cumulés"
+        subtitle="Colonne « Amort. / Prov. » du bilan comptable. Alimente le journal de retraitement du bilan fonctionnel."
+      />
+      <div className="overflow-x-auto">
+        <table className="w-full text-[13px] border-collapse">
           <thead>
-            <tr className="bg-amber-50 dark:bg-amber-900/20 border-b-2 border-amber-200 dark:border-amber-700">
-              <th className="text-left py-2 px-3 font-semibold text-amber-800 dark:text-amber-300">Poste</th>
+            <tr className="bg-zinc-50 border-b border-zinc-200 text-[11px] uppercase tracking-[0.04em] text-zinc-500">
+              <th className="text-left px-4 h-9 font-medium w-14">Cpte</th>
+              <th className="text-left px-4 h-9 font-medium">Poste</th>
               {years.map(y => (
-                <th key={y} className="text-right py-2 px-3 font-semibold text-amber-800 dark:text-amber-300 w-36">{y}</th>
+                <th key={y} className="num text-right px-4 h-9 font-medium w-40">{y}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {AMORT_KEYS.map((k, i) => (
-              <tr key={k} className={i % 2 === 0 ? "bg-white dark:bg-slate-800" : "bg-amber-50/40 dark:bg-amber-900/10"}>
-                <td className="py-2 px-3 text-slate-700 dark:text-slate-300 font-medium">{AMORT_LABELS[k]}</td>
+            {AMORT_KEYS.map(k => (
+              <tr key={k} className="border-b border-zinc-100">
+                <td className="num px-4 h-9 text-zinc-400">{AMORT_LABELS[k].account}</td>
+                <td className="px-4 h-9 text-zinc-700">{AMORT_LABELS[k].label}</td>
                 {years.map(y => {
                   const ck = cellKey(k, y);
                   const isEditing = editing[ck] !== undefined;
                   const cur = amorts[y]?.[k] ?? 0;
                   return (
-                    <td key={y} className="py-1 px-2">
+                    <td key={y} className="px-2 h-9">
                       {tauriMode ? (
                         <input
                           type="text"
-                          className="w-full text-right font-mono px-2 py-1 rounded border text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-700 text-amber-900 dark:text-amber-200"
-                          value={isEditing ? editing[ck] : (cur === 0 ? "" : String(cur))}
-                          placeholder="0"
+                          className="num w-full h-7 text-right px-2 rounded border border-transparent bg-transparent hover:border-zinc-200 focus:bg-white focus:border-accent-500 focus:ring-2 focus:ring-accent-100 focus:outline-none placeholder:text-zinc-300"
+                          value={isEditing ? editing[ck] : show(cur)}
+                          placeholder="—"
                           onFocus={() => handleFocus(k, y)}
                           onChange={e => handleChange(k, y, e.target.value)}
                           onBlur={() => handleBlur(k, y)}
                           onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
                         />
                       ) : (
-                        <span className="block text-right font-mono text-slate-600 dark:text-slate-300 px-2">{fmt(cur)}</span>
+                        <span className="num block text-right px-2 text-zinc-600">{show(cur) || "—"}</span>
                       )}
                     </td>
                   );
                 })}
               </tr>
             ))}
-            <tr className="bg-amber-100 dark:bg-amber-900/30 border-t-2 border-amber-300 dark:border-amber-600 font-bold">
-              <td className="py-2 px-3 text-amber-900 dark:text-amber-200">Total Amort. + Provisions</td>
+            <tr className="border-t border-zinc-300 font-semibold text-zinc-900">
+              <td />
+              <td className="px-4 h-9">Total</td>
               {years.map(y => {
                 const total = AMORT_KEYS.reduce((s, k) => s + (amorts[y]?.[k] ?? 0), 0);
                 return (
-                  <td key={y} className="py-2 px-3 text-right font-mono text-amber-900 dark:text-amber-200">{fmt(total)}</td>
+                  <td key={y} className="num px-4 h-9 text-right">{total ? fmtInt(total) : <span className="text-zinc-300">—</span>}</td>
                 );
               })}
             </tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -191,26 +201,25 @@ function SheetView({ sheet, onCompanySwitch }: { sheet: SheetType; onCompanySwit
   // Refresh when company changes
   useEffect(() => { refresh(); }, [onCompanySwitch]);
 
-  if (loading) return <div className="flex items-center justify-center h-64 text-slate-500">Chargement…</div>;
-  if (error) return <div className="p-4 text-red-600">Erreur: {error}</div>;
+  if (loading && !data) return <Loading />;
+  if (error) return <Notice tone="error" title="Impossible de charger les données">{error}</Notice>;
   if (!data) return null;
 
   const isReadOnly = sheet === "BILAN" || !tauriMode;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between flex-wrap gap-2 px-4 pt-3">
-        <ImportExport sheet={sheet} data={data} onImportDone={refresh} />
-        {tauriMode && !isReadOnly && (
-          <button onClick={() => setShowAddYear(true)}
-            className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-600 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-700">
-            + Ajouter une année
-          </button>
-        )}
-      </div>
-      <div className="px-4 pb-4">
+    <div className="space-y-5">
+      <Card className="overflow-hidden">
+        <div className="flex items-start justify-between flex-wrap gap-3 px-4 py-3 border-b border-zinc-200">
+          <ImportExport sheet={sheet} data={data} onImportDone={refresh} />
+          {tauriMode && !isReadOnly && (
+            <Button icon="plus" variant="ghost" onClick={() => setShowAddYear(true)}>
+              Exercice
+            </Button>
+          )}
+        </div>
         <FinancialTable data={data} sheet={sheet} onUpdate={updateValue} readOnly={isReadOnly} />
-      </div>
+      </Card>
       {sheet === "ACTIF" && <AmortPanel years={data.years} />}
       {showAddYear && <AddYearModal onClose={() => setShowAddYear(false)} onAdded={refresh} />}
     </div>
@@ -265,110 +274,97 @@ function App() {
     );
   }
 
+  const current = TABS.find((t) => t.id === activeTab)!;
+  const companyName = activeCompany?.name ?? "Mon entreprise";
+
   return (
-    <div className="h-screen bg-slate-100 flex overflow-hidden">
+    <div className="h-screen flex overflow-hidden bg-[#fafaf9] text-zinc-900">
       {/* ── Sidebar ─────────────────────────────────────────────────── */}
-      <aside className="w-56 flex-shrink-0 bg-slate-900 flex flex-col shadow-xl">
-        {/* Logo / app name */}
-        <div className="px-4 py-5 border-b border-slate-700/60">
-          <div className="flex items-center gap-2.5">
-            <span className="text-2xl">📊</span>
-            <div className="min-w-0">
-              <p className="text-white font-bold text-sm leading-tight truncate">Analyse Financière</p>
-              <p className="text-slate-400 text-xs leading-tight truncate">SCF Algérien</p>
-            </div>
+      <aside className="w-60 shrink-0 flex flex-col border-r border-zinc-200 bg-[#f4f4f2]">
+        <div className="h-14 flex items-center gap-2.5 px-4 border-b border-zinc-200">
+          <div className="h-7 w-7 rounded-md bg-accent-700 text-white flex items-center justify-center text-[11px] font-semibold tracking-wide">
+            AF
+          </div>
+          <div className="min-w-0 leading-tight">
+            <p className="text-[13px] font-semibold text-zinc-900 truncate">Analyse financière</p>
+            <p className="text-[11px] text-zinc-500 truncate">Référentiel SCF</p>
           </div>
         </div>
 
-        {/* Nav items */}
-        <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-          {/* Ungrouped (Dashboard + Ratios) */}
-          {TABS.filter((t) => !t.group).map((tab) => (
+        <div className="px-3 pt-3">
+          {tauriMode ? (
             <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                activeTab === tab.id
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800"
-              }`}
+              onClick={() => setShowCompanyMgr(true)}
+              className="w-full flex items-center gap-2.5 rounded-md border border-zinc-200 bg-white px-2.5 h-10 text-left hover:border-zinc-300 transition-colors"
             >
-              <span className="text-base leading-none">{tab.icon}</span>
-              <span className="truncate">{tab.label}</span>
+              <Icon name="building" className="text-zinc-500" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] font-medium text-zinc-900 truncate leading-tight">{companyName}</p>
+                <p className="text-[11px] text-zinc-500 truncate leading-tight">Entreprise active</p>
+              </div>
+              <Icon name="swap" size={14} className="text-zinc-400" />
             </button>
-          ))}
+          ) : (
+            <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2">
+              <p className="text-[12px] font-medium text-amber-900">Mode démonstration</p>
+              <p className="text-[11px] text-amber-800/80">Données fictives, lecture seule</p>
+            </div>
+          )}
+        </div>
 
-          {/* Grouped sections */}
-          {["Bilan", "Résultats", "Analyse"].map((group) => (
-            <div key={group} className="pt-4">
-              <p className="px-3 mb-1 text-xs font-semibold text-slate-500 uppercase tracking-wider">{group}</p>
-              {TABS.filter((t) => t.group === group).map((tab) => (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                    activeTab === tab.id
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "text-slate-400 hover:text-white hover:bg-slate-800"
-                  }`}
-                >
-                  <span className="text-base leading-none">{tab.icon}</span>
-                  <span className="truncate">{tab.label}</span>
-                </button>
-              ))}
+        <nav className="flex-1 overflow-y-auto px-3 py-2">
+          {GROUPS.map((group) => (
+            <div key={group} className="pt-3">
+              <p className="px-2 pb-1 text-[11px] font-medium text-zinc-400">{group}</p>
+              {TABS.filter((t) => t.group === group).map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] transition-colors ${
+                      active
+                        ? "bg-white text-zinc-900 font-medium shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_rgba(0,0,0,0.04)]"
+                        : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/50"
+                    }`}
+                  >
+                    <Icon name={tab.icon} className={active ? "text-accent-600" : "text-zinc-400"} />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           ))}
         </nav>
 
-        {/* Bottom: company switcher */}
-        <div className="border-t border-slate-700/60 p-3 space-y-2">
-          {tauriMode ? (
-            <button
-              onClick={() => setShowCompanyMgr(true)}
-              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 transition-colors text-left"
-            >
-              <span className="text-base">🏢</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-white text-xs font-medium truncate leading-tight">
-                  {activeCompany?.name ?? "Mon Entreprise"}
-                </p>
-                <p className="text-slate-500 text-xs truncate leading-tight">Changer →</p>
-              </div>
-            </button>
-          ) : (
-            <div className="px-3 py-2 rounded-lg bg-amber-900/40 border border-amber-700/40">
-              <p className="text-amber-400 text-xs font-medium">Mode démo</p>
-              <p className="text-amber-500/70 text-xs">Données de démonstration</p>
-            </div>
-          )}
+        <div className="px-4 py-3 border-t border-zinc-200 text-[11px] text-zinc-400">
+          Montants en dinars algériens (DA)
         </div>
       </aside>
 
       {/* ── Main area ───────────────────────────────────────────────── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top bar */}
-        <header className="flex-shrink-0 bg-white border-b border-slate-200 px-6 py-3.5 flex items-center gap-3 shadow-sm">
-          <div className="flex-1 min-w-0">
-            <h2 className="font-semibold text-slate-800 text-base leading-tight truncate">
-              {TABS.find((t) => t.id === activeTab)?.label ?? ""}
-            </h2>
-            {activeCompany && (
-              <p className="text-slate-400 text-xs truncate">{activeCompany.name}</p>
-            )}
+        <header className="h-14 shrink-0 flex items-center justify-between gap-4 px-6 border-b border-zinc-200 bg-white">
+          <div className="min-w-0 flex items-baseline gap-2">
+            <span className="text-[13px] text-zinc-400 truncate">{companyName}</span>
+            <span className="text-zinc-300">/</span>
+            <h1 className="text-[15px] font-semibold text-zinc-900 truncate">{current.label}</h1>
           </div>
+          {TAB_HINTS[activeTab] && (
+            <p className="hidden lg:block text-[12px] text-zinc-500 truncate">{TAB_HINTS[activeTab]}</p>
+          )}
         </header>
 
-        {/* Content */}
-        <main className="flex-1 overflow-auto bg-slate-50">
-          {(activeTab === "DASHBOARD" || activeTab === "RATIOS") ? (
-            <DashboardWrapper activeTab={activeTab} companySwitchKey={companySwitchKey} />
-          ) : activeTab === "BILAN_FONC" ? (
-            <BilanFonctionnel key={companySwitchKey} companySwitchKey={companySwitchKey} />
-          ) : (
-            <div className="bg-white shadow-sm m-4 rounded-xl border border-slate-200">
+        <main className="flex-1 overflow-auto">
+          <div className="p-6 max-w-[1500px]">
+            {(activeTab === "DASHBOARD" || activeTab === "RATIOS") ? (
+              <DashboardWrapper activeTab={activeTab} companySwitchKey={companySwitchKey} />
+            ) : activeTab === "BILAN_FONC" ? (
+              <BilanFonctionnel key={companySwitchKey} companySwitchKey={companySwitchKey} />
+            ) : (
               <SheetView key={`${activeTab}-${companySwitchKey}`} sheet={activeTab as SheetType} onCompanySwitch={companySwitchKey} />
-            </div>
-          )}
+            )}
+          </div>
         </main>
       </div>
 
@@ -397,12 +393,12 @@ function DashboardWrapper({ activeTab, companySwitchKey }: { activeTab: AppTab; 
   const loading = actifHook.loading || passifHook.loading || trHook.loading;
   const error = actifHook.error || passifHook.error || trHook.error;
 
-  if (loading) return <div className="flex items-center justify-center h-64 text-slate-500">Chargement des données…</div>;
-  if (error) return <div className="p-4 text-red-600">Erreur: {error}</div>;
+  if (loading && !(actifHook.data && passifHook.data && trHook.data)) return <Loading label="Chargement des données…" />;
+  if (error) return <Notice tone="error" title="Impossible de charger les données">{error}</Notice>;
   if (!actifHook.data || !passifHook.data || !trHook.data) return null;
 
   return (
-    <div className="p-4">
+    <div>
       {activeTab === "DASHBOARD" && (
         <Dashboard actif={actifHook.data} passif={passifHook.data} tr={trHook.data} />
       )}

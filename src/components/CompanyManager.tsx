@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { invokeTauri } from "../lib/tauri";
 import type { Company, CompanyInput } from "../types";
+import { Button, Modal, inputCls } from "./ui";
 
 interface Props {
   active: Company | null;
@@ -43,7 +44,7 @@ export default function CompanyManager({ active, onSwitch, onClose }: Props) {
   };
 
   const handleDelete = async (id: number) => {
-    if (companies.length <= 1) { setError("Impossible de supprimer la seule entreprise"); return; }
+    if (companies.length <= 1) { setError("Impossible de supprimer la seule entreprise."); return; }
     await invokeTauri("delete_company", { id });
     await load();
   };
@@ -64,116 +65,95 @@ export default function CompanyManager({ active, onSwitch, onClose }: Props) {
     "In Salah","In Guezzam","Touggourt","Djanet","El M'Ghair","El Meniaa",
   ];
 
+  const field = (label: string, key: keyof CompanyInput, opts: { span?: boolean; type?: string } = {}) => (
+    <label className={`block text-[12px] font-medium text-zinc-600 ${opts.span ? "col-span-2" : ""}`}>
+      {label}
+      <input
+        type={opts.type ?? "text"}
+        value={form[key] as string | number}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: opts.type === "number" ? Number(e.target.value) : e.target.value }))}
+        className={`${inputCls} mt-1 font-normal ${opts.type === "number" ? "num" : ""}`}
+      />
+    </label>
+  );
+
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-700">
-          <h2 className="text-lg font-bold text-slate-800 dark:text-white">Gestion des Entreprises</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
-        </div>
-
-        <div className="overflow-y-auto flex-1 p-5 space-y-3">
-          {companies.map((c) => (
-            <div
-              key={c.id}
-              className={`rounded-xl border p-4 flex items-center gap-3 ${
-                active?.id === c.id
-                  ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20"
-                  : "border-slate-200 dark:border-slate-700"
-              }`}
-            >
+    <Modal title="Entreprises" onClose={onClose} width="max-w-2xl">
+      <ul className="divide-y divide-zinc-100">
+        {companies.map((c) => {
+          const isActive = active?.id === c.id;
+          return (
+            <li key={c.id} className="flex items-center gap-3 px-5 py-3">
+              <div className={`h-8 w-8 rounded-md flex items-center justify-center text-[12px] font-semibold ${isActive ? "bg-accent-700 text-white" : "bg-zinc-100 text-zinc-600"}`}>
+                {c.name.trim().slice(0, 2).toUpperCase()}
+              </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-800 dark:text-white truncate">{c.name}</p>
-                {c.nif && <p className="text-xs text-slate-500">NIF: {c.nif}</p>}
-                {c.wilaya && <p className="text-xs text-slate-500">{c.wilaya}</p>}
+                <p className="text-[13px] font-medium text-zinc-900 truncate">
+                  {c.name}
+                  {isActive && <span className="ml-2 text-[11px] font-normal text-accent-600">Active</span>}
+                </p>
+                <p className="text-[12px] text-zinc-500 truncate">
+                  {[c.nif && `NIF ${c.nif}`, c.rc && `RC ${c.rc}`, c.wilaya].filter(Boolean).join(" · ") || "Aucune information complémentaire"}
+                </p>
               </div>
-              <div className="flex gap-2 flex-shrink-0">
-                {active?.id !== c.id && (
-                  <button
-                    onClick={() => handleSwitch(c)}
-                    className="px-3 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-500"
-                  >
-                    Activer
-                  </button>
+              <div className="flex gap-1.5 shrink-0">
+                {!isActive && (
+                  <Button size="sm" onClick={() => handleSwitch(c)}>Activer</Button>
                 )}
-                <button
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="pencil"
+                  aria-label="Modifier"
                   onClick={() => { setEditing(c); setForm({ name: c.name, nif: c.nif, rc: c.rc, capital: c.capital, activite: c.activite, wilaya: c.wilaya }); setAdding(true); }}
-                  className="px-3 py-1 text-xs bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-300"
-                >
-                  Modifier
-                </button>
-                <button
-                  onClick={() => handleDelete(c.id)}
-                  className="px-3 py-1 text-xs bg-red-100 text-red-600 rounded-lg hover:bg-red-200"
-                >
-                  Supprimer
-                </button>
+                />
+                <Button size="sm" variant="ghost" icon="trash" aria-label="Supprimer" className="hover:text-neg" onClick={() => handleDelete(c.id)} />
               </div>
-            </div>
-          ))}
+            </li>
+          );
+        })}
+      </ul>
 
-          {!adding && (
-            <button
-              onClick={() => { setAdding(true); setEditing(null); setForm(empty); }}
-              className="w-full py-3 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-xl text-slate-500 hover:text-blue-600 hover:border-blue-400 transition-colors"
-            >
-              + Ajouter une entreprise
-            </button>
-          )}
+      {error && !adding && <p className="px-5 pb-3 text-[12px] text-neg">{error}</p>}
 
-          {adding && (
-            <div className="border border-slate-200 dark:border-slate-700 rounded-xl p-4 space-y-3">
-              <h3 className="font-semibold text-slate-700 dark:text-white">
-                {editing ? "Modifier l'entreprise" : "Nouvelle entreprise"}
-              </h3>
-              {error && <p className="text-red-500 text-sm">{error}</p>}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2">
-                  <label className="text-xs text-slate-500 block mb-1">Raison sociale *</label>
-                  <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500 block mb-1">NIF</label>
-                  <input value={form.nif} onChange={(e) => setForm((f) => ({ ...f, nif: e.target.value }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500 block mb-1">RC</label>
-                  <input value={form.rc} onChange={(e) => setForm((f) => ({ ...f, rc: e.target.value }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500 block mb-1">Capital social (DA)</label>
-                  <input type="number" value={form.capital} onChange={(e) => setForm((f) => ({ ...f, capital: Number(e.target.value) }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white" />
-                </div>
-                <div>
-                  <label className="text-xs text-slate-500 block mb-1">Wilaya</label>
-                  <select value={form.wilaya} onChange={(e) => setForm((f) => ({ ...f, wilaya: e.target.value }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white">
-                    <option value="">Sélectionner...</option>
-                    {wilayas.map((w) => <option key={w} value={w}>{w}</option>)}
-                  </select>
-                </div>
-                <div className="col-span-2">
-                  <label className="text-xs text-slate-500 block mb-1">Activité</label>
-                  <input value={form.activite} onChange={(e) => setForm((f) => ({ ...f, activite: e.target.value }))}
-                    className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-sm dark:bg-slate-700 dark:text-white" />
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end">
-                <button onClick={() => { setAdding(false); setEditing(null); setError(""); }}
-                  className="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">Annuler</button>
-                <button onClick={handleSave}
-                  className="px-4 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-500">
-                  {editing ? "Enregistrer" : "Créer"}
-                </button>
-              </div>
-            </div>
-          )}
+      {!adding ? (
+        <div className="px-5 py-3 border-t border-zinc-100">
+          <Button icon="plus" variant="ghost" onClick={() => { setAdding(true); setEditing(null); setForm(empty); setError(""); }}>
+            Nouvelle entreprise
+          </Button>
         </div>
-      </div>
-    </div>
+      ) : (
+        <div className="border-t border-zinc-200 bg-zinc-50/60">
+          <div className="px-5 pt-4 pb-2">
+            <h3 className="text-[13px] font-semibold text-zinc-900">
+              {editing ? `Modifier « ${editing.name} »` : "Nouvelle entreprise"}
+            </h3>
+          </div>
+          <div className="grid grid-cols-2 gap-3 px-5 pb-4">
+            {field("Raison sociale *", "name", { span: true })}
+            {field("NIF", "nif")}
+            {field("Registre du commerce", "rc")}
+            {field("Capital social (DA)", "capital", { type: "number" })}
+            <label className="block text-[12px] font-medium text-zinc-600">
+              Wilaya
+              <select
+                value={form.wilaya}
+                onChange={(e) => setForm((f) => ({ ...f, wilaya: e.target.value }))}
+                className={`${inputCls} mt-1 font-normal`}
+              >
+                <option value="">—</option>
+                {wilayas.map((w) => <option key={w} value={w}>{w}</option>)}
+              </select>
+            </label>
+            {field("Activité", "activite", { span: true })}
+          </div>
+          {error && <p className="px-5 pb-2 text-[12px] text-neg">{error}</p>}
+          <div className="flex justify-end gap-2 px-5 py-3 border-t border-zinc-200">
+            <Button variant="ghost" onClick={() => { setAdding(false); setEditing(null); setError(""); }}>Annuler</Button>
+            <Button variant="primary" onClick={handleSave}>{editing ? "Enregistrer" : "Créer"}</Button>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
