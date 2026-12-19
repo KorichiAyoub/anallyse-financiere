@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import { invokeTauri } from "../lib/tauri";
+import { BILAN_COLORS } from "../lib/chartColors";
 import { Card, CardHeader, Loading, Notice, Segmented } from "./ui";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -340,12 +341,12 @@ function BFTable({ bf }: { bf: BilanFonctionnelData }) {
 // ── Sub-component: Histogram ──────────────────────────────────────────────────
 
 const BF_COLORS = {
-  "Disponibilités": "#c8d8e6",
-  "Actifs circulants": "#8fb0cc",
-  "Actifs fixes": "#23527c",
-  "DCT": "#e6cf9f",
-  "DLMT": "#c18a2b",
-  "Capitaux propres": "#7a5410",
+  "Disponibilités": BILAN_COLORS.disponibilites,
+  "Actifs circulants": BILAN_COLORS.actifCourant,
+  "Actifs fixes": BILAN_COLORS.actifNonCourant,
+  "DCT": BILAN_COLORS.passifCourant,
+  "DLMT": BILAN_COLORS.passifNonCourant,
+  "Capitaux propres": BILAN_COLORS.capitauxPropres,
 };
 
 function BFHistogram({ bf }: { bf: BilanFonctionnelData }) {
@@ -377,7 +378,7 @@ function BFHistogram({ bf }: { bf: BilanFonctionnelData }) {
         <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 max-w-md">
           {Object.entries(BF_COLORS).map(([label, color]) => (
             <span key={label} className="flex items-center gap-1.5 text-[11px] text-zinc-600">
-              <span className="h-2 w-2 rounded-[2px]" style={{ background: color }} />
+              <span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
               {label}
             </span>
           ))}
@@ -398,7 +399,9 @@ function BFHistogram({ bf }: { bf: BilanFonctionnelData }) {
               key={key}
               dataKey={key}
               fill={color}
-              stackId={["DCT", "DLMT", "Capitaux propres"].includes(key) ? "passif" : "actif"}
+              stroke="#fff"
+              strokeWidth={1}
+              stackId="bilan"
               isAnimationActive={false}
               maxBarSize={120}
             />

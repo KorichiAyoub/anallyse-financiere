@@ -1,10 +1,11 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import {
-  BarChart, Bar, LineChart, Line, ReferenceLine,
+  BarChart, Bar, ReferenceLine,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import type { SheetData } from "../types";
 import { val } from "../lib/ratios";
+import { BILAN_COLORS, YEAR_COLORS } from "../lib/chartColors";
 import { Card, Segmented, Notice } from "./ui";
 
 interface Props {
@@ -18,11 +19,6 @@ const nfM = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFr
 const nfPct = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const C = {
-  ink: "#23527c",
-  steel: "#8fb0cc",
-  ochre: "#c18a2b",
-  sage: "#5b8a72",
-  slate: "#52525b",
   grid: "#ececec",
   axis: "#71717a",
 };
@@ -51,18 +47,18 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
   );
 }
 
-function ChartCard({ title, legend, children, height = 240 }: { title: string; legend: Array<[string, string]>; children: ReactNode; height?: number }) {
+function ChartCard({ title, subtitle = "En millions de DA", legend, children, height = 240 }: { title: string; subtitle?: string; legend: Array<[string, string]>; children: ReactNode; height?: number }) {
   return (
     <Card className="p-5">
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
           <h3 className="text-[13px] font-semibold text-zinc-900">{title}</h3>
-          <p className="text-[11px] text-zinc-500">En millions de DA</p>
+          <p className="text-[11px] text-zinc-500">{subtitle}</p>
         </div>
-        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1 max-w-[60%]">
           {legend.map(([label, color]) => (
             <span key={label} className="flex items-center gap-1.5 text-[11px] text-zinc-600">
-              <span className="h-2 w-2 rounded-[2px]" style={{ background: color }} />
+              <span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
               {label}
             </span>
           ))}
@@ -72,6 +68,16 @@ function ChartCard({ title, legend, children, height = 240 }: { title: string; l
         {children as ReactElement}
       </ResponsiveContainer>
     </Card>
+  );
+}
+
+/** X-axis tick for the balance-sheet chart: year, with "Actif · Passif" under it. */
+function BilanTick({ x = 0, y = 0, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text dy={12} textAnchor="middle" fontSize={11} fontWeight={600} fill="#3f3f46">{payload?.value}</text>
+      <text dy={26} textAnchor="middle" fontSize={10} fill={C.axis}>Actif · Passif</text>
+    </g>
   );
 }
 
@@ -115,28 +121,33 @@ export default function Dashboard({ actif, passif, tr }: Props) {
     return <Notice title="Aucun exercice">Ajoutez un exercice ou importez un fichier Excel depuis l'onglet Actif.</Notice>;
   }
 
-  const chartYears = yearsWithData.length ? yearsWithData : years;
+  // Exercices compared in the charts: N (selected) and up to two earlier years with data
+  const cmpYears = [...new Set([...yearsWithData.filter((y) => y < selected), selected])]
+    .sort((x, y) => x - y)
+    .slice(-3);
+  const yearColor = (y: number) => YEAR_COLORS[YEAR_COLORS.length - cmpYears.length + cmpYears.indexOf(y)];
+  const yearLegend: Array<[string, string]> = cmpYears.map((y) => [String(y), yearColor(y)]);
+  const cmpSubtitle = `En millions de DA — ${cmpYears.join(" / ")}`;
 
-  const revenueData = chartYears.map((y) => ({
-    year: String(y),
-    "Chiffre d'affaires": val(tr, "ventes", y) / M,
-    "Valeur ajoutée": val(tr, "valeur_ajoutee", y) / M,
-  }));
+  /** One category per indicator, one bar per exercice. */
+  const byIndicator = (indicators: Array<[string, (y: number) => number]>) =>
+    indicators.map(([name, get]) => ({
+      name,
+      ...Object.fromEntries(cmpYears.map((y) => [String(y), get(y) / M])),
+    }));
 
-  const resultatData = chartYears.map((y) => ({
-    year: String(y),
-    "EBE": val(tr, "ebe", y) / M,
-    "Résultat opérationnel": val(tr, "res_op", y) / M,
-    "Résultat net": val(tr, "res_net", y) / M,
-  }));
+  const revenueData = byIndicator([
+    ["Chiffre d'affaires", (y) => val(tr, "ventes", y)],
+    ["Valeur ajoutée", (y) => val(tr, "valeur_ajoutee", y)],
+  ]);
 
-  const bilanData = chartYears.map((y) => ({
-    year: String(y),
-    "Actif non courant": val(actif, "total_anc", y) / M,
-    "Actif courant": val(actif, "total_ac", y) / M,
-  }));
+  const sigData = byIndicator([
+    ["EBE", (y) => val(tr, "ebe", y)],
+    ["Résultat opérationnel", (y) => val(tr, "res_op", y)],
+    ["Résultat net", (y) => val(tr, "res_net", y)],
+  ]);
 
-  const frBfrData = chartYears.map((y) => {
+  const equilibre = (y: number) => {
     const anc = val(actif, "total_anc", y);
     const ac = val(actif, "total_ac", y);
     const stocks = val(actif, "stocks", y);
@@ -147,10 +158,29 @@ export default function Dashboard({ actif, passif, tr }: Props) {
     const impP = val(passif, "impots_pc", y);
     const autDette = val(passif, "autres_dettes_c", y);
     const creances = ac - stocks - tres;
-    const fr = (cp + pnc - anc) / M;
-    const bfr = (stocks + creances - four - impP - autDette) / M;
-    return { year: String(y), "FRNG": fr, "BFR": bfr, "Trésorerie nette": fr - bfr };
-  });
+    const fr = cp + pnc - anc;
+    const bfr = stocks + creances - four - impP - autDette;
+    return { fr, bfr, tn: fr - bfr };
+  };
+  const frBfrData = byIndicator([
+    ["FRNG", (y) => equilibre(y).fr],
+    ["BFR", (y) => equilibre(y).bfr],
+    ["Trésorerie nette", (y) => equilibre(y).tn],
+  ]);
+
+  const bilanData = cmpYears.map((y) => ({
+    year: String(y),
+    "Actif non courant": val(actif, "total_anc", y) / M,
+    "Actif courant": val(actif, "total_ac", y) / M,
+    "Capitaux propres": val(passif, "total_cp", y) / M,
+    "Passifs non courants": val(passif, "total_pnc", y) / M,
+    "Passifs courants": val(passif, "total_pc", y) / M,
+  }));
+
+  const yearBars = (maxBarSize: number) =>
+    cmpYears.map((y) => (
+      <Bar key={y} dataKey={String(y)} name={String(y)} fill={yearColor(y)} isAnimationActive={false} maxBarSize={maxBarSize} />
+    ));
 
   const k = (sheet: SheetData, key: string) => ({
     value: val(sheet, key, selected),
@@ -191,52 +221,61 @@ export default function Dashboard({ actif, passif, tr }: Props) {
       </Card>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <ChartCard title="Activité" legend={[["Chiffre d'affaires", C.ink], ["Valeur ajoutée", C.steel]]}>
-          <BarChart data={revenueData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={4} barCategoryGap="28%">
+        <ChartCard title="Activité" subtitle={cmpSubtitle} legend={yearLegend}>
+          <BarChart data={revenueData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={3} barCategoryGap="22%">
             <CartesianGrid vertical={false} stroke={C.grid} />
-            <XAxis dataKey="year" {...axisProps} />
+            <XAxis dataKey="name" {...axisProps} />
             <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
-            <ReferenceLine y={0} stroke="#d4d4d8" />
+            <ReferenceLine y={0} stroke="#a1a1aa" ifOverflow="extendDomain" />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
-            <Bar dataKey="Chiffre d'affaires" fill={C.ink} isAnimationActive={false} maxBarSize={36} />
-            <Bar dataKey="Valeur ajoutée" fill={C.steel} isAnimationActive={false} maxBarSize={36} />
+            {yearBars(44)}
           </BarChart>
         </ChartCard>
 
-        <ChartCard title="Soldes intermédiaires de gestion" legend={[["EBE", C.ink], ["Résultat opérationnel", C.steel], ["Résultat net", C.ochre]]}>
-          <LineChart data={resultatData} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+        <ChartCard title="Soldes intermédiaires de gestion" subtitle={cmpSubtitle} legend={yearLegend}>
+          <BarChart data={sigData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={3} barCategoryGap="20%">
             <CartesianGrid vertical={false} stroke={C.grid} />
-            <XAxis dataKey="year" {...axisProps} padding={{ left: 16, right: 16 }} />
+            <XAxis dataKey="name" {...axisProps} />
             <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
-            <ReferenceLine y={0} stroke="#d4d4d8" />
-            <Tooltip content={<ChartTooltip />} />
-            <Line type="linear" dataKey="EBE" stroke={C.ink} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.ink }} isAnimationActive={false} />
-            <Line type="linear" dataKey="Résultat opérationnel" stroke={C.steel} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.steel }} isAnimationActive={false} />
-            <Line type="linear" dataKey="Résultat net" stroke={C.ochre} strokeWidth={2} dot={{ r: 3, strokeWidth: 0, fill: C.ochre }} isAnimationActive={false} />
-          </LineChart>
-        </ChartCard>
-
-        <ChartCard title="Équilibre financier" legend={[["FRNG", C.ink], ["BFR", C.steel], ["Trésorerie nette", C.sage]]}>
-          <BarChart data={frBfrData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={4} barCategoryGap="24%">
-            <CartesianGrid vertical={false} stroke={C.grid} />
-            <XAxis dataKey="year" {...axisProps} />
-            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
-            <ReferenceLine y={0} stroke="#a1a1aa" />
+            <ReferenceLine y={0} stroke="#a1a1aa" ifOverflow="extendDomain" />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
-            <Bar dataKey="FRNG" fill={C.ink} isAnimationActive={false} maxBarSize={30} />
-            <Bar dataKey="BFR" fill={C.steel} isAnimationActive={false} maxBarSize={30} />
-            <Bar dataKey="Trésorerie nette" fill={C.sage} isAnimationActive={false} maxBarSize={30} />
+            {yearBars(36)}
           </BarChart>
         </ChartCard>
 
-        <ChartCard title="Structure de l'actif" legend={[["Actif non courant", C.ink], ["Actif courant", C.steel]]}>
-          <BarChart data={bilanData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barCategoryGap="36%">
+        <ChartCard title="Équilibre financier" subtitle={cmpSubtitle} legend={yearLegend}>
+          <BarChart data={frBfrData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={3} barCategoryGap="20%">
             <CartesianGrid vertical={false} stroke={C.grid} />
-            <XAxis dataKey="year" {...axisProps} />
+            <XAxis dataKey="name" {...axisProps} />
             <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <ReferenceLine y={0} stroke="#a1a1aa" ifOverflow="extendDomain" />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
-            <Bar dataKey="Actif non courant" stackId="a" fill={C.ink} isAnimationActive={false} maxBarSize={44} />
-            <Bar dataKey="Actif courant" stackId="a" fill={C.steel} isAnimationActive={false} maxBarSize={44} />
+            {yearBars(36)}
+          </BarChart>
+        </ChartCard>
+
+        <ChartCard
+          title="Structure du bilan"
+          subtitle="En millions de DA — pour chaque exercice : Actif (gauche), Passif (droite)"
+          legend={[
+            ["Actif non courant", BILAN_COLORS.actifNonCourant],
+            ["Actif courant", BILAN_COLORS.actifCourant],
+            ["Capitaux propres", BILAN_COLORS.capitauxPropres],
+            ["Passifs non courants", BILAN_COLORS.passifNonCourant],
+            ["Passifs courants", BILAN_COLORS.passifCourant],
+          ]}
+        >
+          <BarChart data={bilanData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} barGap={6} barCategoryGap="24%" stackOffset="sign">
+            <CartesianGrid vertical={false} stroke={C.grid} />
+            <XAxis dataKey="year" {...axisProps} height={34} tick={<BilanTick />} />
+            <YAxis {...axisProps} width={48} tickFormatter={(v) => nfM.format(v).replace(",0", "")} />
+            <ReferenceLine y={0} stroke="#a1a1aa" ifOverflow="extendDomain" />
+            <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.03)" }} />
+            <Bar dataKey="Actif non courant" stackId="actif" fill={BILAN_COLORS.actifNonCourant} stroke="#fff" strokeWidth={1} isAnimationActive={false} maxBarSize={48} />
+            <Bar dataKey="Actif courant" stackId="actif" fill={BILAN_COLORS.actifCourant} stroke="#fff" strokeWidth={1} isAnimationActive={false} maxBarSize={48} />
+            <Bar dataKey="Capitaux propres" stackId="passif" fill={BILAN_COLORS.capitauxPropres} stroke="#fff" strokeWidth={1} isAnimationActive={false} maxBarSize={48} />
+            <Bar dataKey="Passifs non courants" stackId="passif" fill={BILAN_COLORS.passifNonCourant} stroke="#fff" strokeWidth={1} isAnimationActive={false} maxBarSize={48} />
+            <Bar dataKey="Passifs courants" stackId="passif" fill={BILAN_COLORS.passifCourant} stroke="#fff" strokeWidth={1} isAnimationActive={false} maxBarSize={48} />
           </BarChart>
         </ChartCard>
       </div>
